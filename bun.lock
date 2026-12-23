@@ -14,7 +14,7 @@
     },
     "client": {
       "name": "fnporch",
-      "version": "0.1.0-alpha.1",
+      "version": "0.1.0-alpha.2",
       "bin": {
         "fnporch": "dist/command.js",
       },

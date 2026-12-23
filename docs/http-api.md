@@ -64,7 +64,7 @@ A function's name has lower-case letters, digits and hyphens, up to 63. A value'
 | `ok` | It ended |
 | `error` | It threw, or answered with a status of 500 or more |
 | `timeout` | It took too long |
-| `stopped` | Its process did not start, or ended first |
+| `stopped` | Its process did not start, or ended first, or a scheduled run found no free place in time |
 | `canceled` | The caller left, or the answer was cut off |
 | `lost` | The server went away during it |
 

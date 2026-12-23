@@ -1,5 +1,5 @@
-import { type ErrorCode, OUTCOME, type Outcome, TRIGGER } from "../constants";
-import { AppError } from "../errors";
+import { OUTCOME, type Outcome, TRIGGER } from "../constants";
+import { AppError, isNoPlace } from "../errors";
 import type { FunctionRow } from "../store/functions";
 import { meteredBody } from "../streams/metered-body";
 import type { FunctionRuntime } from "./function-runtime";
@@ -35,15 +35,6 @@ function outcomeOf(error: unknown, isLate: boolean, status: number): Outcome {
   if (error instanceof AppError) return OUTCOME.stopped;
   return OUTCOME.canceled;
 }
-
-/** The server is full: nothing ran, so there is no run to record. */
-const NOT_STARTED: ReadonlySet<ErrorCode> = new Set([
-  "too_many_calls",
-  "server_busy",
-]);
-
-const isNotStarted = (error: unknown) =>
-  error instanceof AppError && NOT_STARTED.has(error.code);
 
 export function createCalls(deps: CallsDeps) {
   return {
@@ -89,7 +80,7 @@ export function createCalls(deps: CallsDeps) {
         });
         return new Response(body, response);
       } catch (error) {
-        if (isNotStarted(error)) {
+        if (isNoPlace(error)) {
           clearTimeout(timer);
           throw error;
         }

@@ -104,7 +104,8 @@ npx fnporch@next deploy report.ts --cron "0 9 * * 1-5" --time-zone Asia/Dubai
 
 - Five fields, down to the minute, in the time zone you name, or UTC.
 - **Each time is run at most once**, with any number of servers. The run is written down before it starts, so a server that dies in the middle leaves a run marked `lost`, and does not repeat it.
-- After an outage, the times that were missed become one late run.
+- After an outage, the times that were missed become one late run. Its `scheduledTime` is the first time that was missed, not the last one and not now.
+- When every process of the server that took the run is at work, or its function has as many calls as it may, the run waits up to 60 seconds (`FUNCTIONS_SCHEDULE_WAIT_SECONDS`), then runs the version that is deployed by then. If no place comes free, the run is marked `stopped`, its log says why, and the server logs a warning with how many that makes since it started. That time is not tried again.
 - A run that is still going does not hold back the next one.
 - There are no retries. When work must continue after a crash, start a workflow in [durarun](https://github.com/anbturki/durarun), or whatever you use, from the function.
 
@@ -117,7 +118,7 @@ Each function has its own workerd process. This is what was built, and what each
 | Time for a whole answer | 30 s | The call ends with `504`. A function that holds its thread loses its process |
 | Memory | 128 MB | The run ends with `500` and the function starts afresh |
 | Calls at once, per function | 50 | `429` |
-| Function processes | 10 | The one idle the longest stops. `503` when all are at work |
+| Function processes | 10 | The one idle the longest stops. `503` when all are at work. A scheduled run waits |
 | Request, answer | 10 MB, 50 MB | `413`, and an answer cut off |
 | Outbound addresses | Public ones only | `fetch` and sockets fail for private, loopback, link-local and cloud metadata addresses, whatever name or redirect led there |
 
@@ -135,6 +136,7 @@ Whoever holds the admin key can run code on this server. Guard it like a login t
 
 - `set` reads the value from standard input, so it stays out of your shell's history. It is a secret unless you add `--plain`.
 - A secret is sealed with `FUNCTIONS_ENCRYPTION_KEY` before it reaches Postgres, bound to its function and name, and the API never gives it back. **Without that key the secrets are lost.** Keep a copy away from the database's backups.
+- While a secret is stored, the server does not start with any other key. To change the key, delete the secrets first, restart, and set them again.
 - Your functions' code is stored as it is. Keep secrets out of it.
 - Logs show `[redacted]` in place of a secret of 4 characters or more, as it was written, and as JSON or a URL writes it. A secret the code changes in another way, such as to base64, is not found.
 - A changed value starts the function afresh at its next call.
@@ -166,10 +168,12 @@ It holds the admin key, so use it in scripts and on servers only. To call a func
 - The server is the image `ghcr.io/anbturki/fnporch:next`, for amd64 and arm64. Keep the limits that `compose.yaml` sets: a read-only disk, no capabilities, and bounds on memory, processes and CPU.
 - It needs PostgreSQL 14 or later, and a login that may create a schema. It keeps everything in the schema `functions`, and sets that up at each start. Give it a database of its own, and a login that is not a superuser.
 - Put TLS in front of the server. It speaks plain HTTP itself. The client refuses an address that is not https, but for this machine; `FUNCTIONS_ALLOW_HTTP=true` allows one.
+- Keep `/v1/` closed to the internet: let your proxy pass on `/f/` alone, and reach `/v1/` from your own network. Whoever gets in there with the admin key runs code on this server.
 - Give it a host name of its own, such as `functions.example.com`, away from the site your users sign in to.
 - There is no rate limit. Set one in your proxy before you open a public function to the internet.
 - Several servers can share one database. Limits count per server.
 - `/healthz` answers when the process is up, `/readyz` when Postgres answers.
+- When it is told to stop, it takes no more calls and gives the ones that are running 8 seconds, whatever `FUNCTIONS_TIMEOUT_SECONDS` allows. Then it ends them.
 - Runs are written just after they end. A server that is killed loses the last moment of them.
 
 ## When to use something else
@@ -196,7 +200,7 @@ You need [Bun](https://bun.com), Node.js 20.19 or later, and Docker.
 bun install --ignore-scripts
 bun run typecheck
 bun run lint
-bun run test      # builds the image, and starts and removes its own containers on ports 3997 to 3999
+bun run test      # builds the image, and starts and removes its own containers on ports 3996 to 3999
 bun run build     # builds the client into client/dist
 bun run licenses  # writes THIRD_PARTY_LICENSES again, after a dependency changed
 ```

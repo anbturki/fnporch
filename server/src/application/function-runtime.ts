@@ -47,7 +47,10 @@ export interface ScheduledTick {
   readonly runId: string;
   readonly cron: string | null;
   readonly scheduledTime: Date;
-  readonly signal: AbortSignal;
+  /** Aborted when the run may wait no longer for a free process. */
+  readonly giveUp: AbortSignal;
+  /** The function as it is now, for a run that had to wait. Throws when it is gone. */
+  refreshed(): Promise<FunctionTarget>;
 }
 
 export interface FunctionRuntime {
@@ -55,6 +58,7 @@ export interface FunctionRuntime {
   inspect(code: FunctionCode): Promise<Handlers>;
   /** The answer's body must be read to its end or cancelled: until then the call counts as running. */
   call(target: FunctionTarget, call: FunctionCall): Promise<Response>;
+  /** Waits for a free process, and gives the run its whole time from there. */
   tick(target: FunctionTarget, tick: ScheduledTick): Promise<void>;
   /** Ends the function's processes once their calls are done. */
   retire(id: string): void;

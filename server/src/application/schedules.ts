@@ -1,13 +1,14 @@
 import { OUTCOME, type Outcome, TRIGGER, type Trigger } from "../constants";
-import { AppError } from "../errors";
+import { AppError, isNoPlace } from "../errors";
 import type { Database, Sql } from "../store/database";
 import { findFunction } from "../store/functions";
-import { endRun, startRun } from "../store/runs";
+import { endRun, restartRun, startRun } from "../store/runs";
 import { type DueFunction, holdDue, setNext } from "../store/schedules";
 import { nextTimeOf } from "./cron";
 import type { FunctionRuntime } from "./function-runtime";
 import type { TargetOf } from "./target";
 
+const MS_PER_SECOND = 1_000;
 const TICK_MS = 1_000;
 const BATCH_SIZE = 20;
 /** Time zone rules change with the runtime: a schedule it cannot read now is tried again later. */
@@ -17,7 +18,10 @@ export interface SchedulesDeps {
   readonly database: Database;
   readonly runtime: FunctionRuntime;
   readonly targetOf: TargetOf;
-  readonly timeoutMs: number;
+  /** How long a run may wait for a free process. */
+  readonly waitMs: number;
+  /** A run ended before anything of its function ran. */
+  onNotStarted(runId: string, reason: string): void;
   onError(error: unknown): void;
 }
 
@@ -28,10 +32,15 @@ interface Started {
   readonly scheduledTime: Date;
 }
 
-function failureOutcome(error: unknown, isLate: boolean): Outcome {
-  if (isLate) return OUTCOME.timeout;
-  return error instanceof AppError ? OUTCOME.stopped : OUTCOME.error;
+function failureOutcome(error: unknown): Outcome {
+  if (!(error instanceof AppError)) return OUTCOME.error;
+  const isLate = error.code === "function_timeout";
+  return isLate ? OUTCOME.timeout : OUTCOME.stopped;
 }
+
+const isNotStarted = (error: unknown): error is AppError =>
+  isNoPlace(error) ||
+  (error instanceof AppError && error.code === "no_scheduled_handler");
 
 function nextOf({ cron, timeZone }: DueFunction): Date | null {
   try {
@@ -44,6 +53,21 @@ function nextOf({ cron, timeZone }: DueFunction): Date | null {
 export function createSchedules(deps: SchedulesDeps) {
   const { database, runtime } = deps;
   const running = new Set<Promise<void>>();
+  const closing = new AbortController();
+
+  function reasonOf({ code }: AppError): string {
+    if (code === "no_scheduled_handler") {
+      return "This run did not start: while it waited for a free process, its function was changed and has no scheduled handler now.";
+    }
+    if (closing.signal.aborted) {
+      return "This run did not start: the server was stopped while it waited for a free process.";
+    }
+    const full =
+      code === "too_many_calls"
+        ? "its function was answering as many calls as it may"
+        : "every function process was in use";
+    return `This run did not start: ${full} for ${deps.waitMs / MS_PER_SECOND} seconds.`;
+  }
 
   /**
    * The time is moved on and the run is written in one transaction, before
@@ -70,14 +94,25 @@ export function createSchedules(deps: SchedulesDeps) {
   }
 
   async function perform(started: Started): Promise<void> {
-    const signal = AbortSignal.timeout(deps.timeoutMs);
+    const giveUp = AbortSignal.any([
+      closing.signal,
+      AbortSignal.timeout(deps.waitMs),
+    ]);
     let outcome: Outcome = OUTCOME.ok;
     try {
       const { runId, cron, scheduledTime } = started;
-      const tick = { runId, cron, scheduledTime, signal };
+      const refreshed = async () => {
+        const row = await database.transaction((sql) => restartRun(sql, runId));
+        if (row === null) throw new AppError("no_scheduled_handler");
+        return deps.targetOf(row);
+      };
+      const tick = { runId, cron, scheduledTime, giveUp, refreshed };
       await runtime.tick(deps.targetOf(started.row), tick);
     } catch (error) {
-      outcome = failureOutcome(error, signal.aborted);
+      outcome = failureOutcome(error);
+      if (isNotStarted(error)) {
+        deps.onNotStarted(started.runId, reasonOf(error));
+      }
     }
     await database.transaction((sql) => endRun(sql, started.runId, outcome));
   }
@@ -99,11 +134,12 @@ export function createSchedules(deps: SchedulesDeps) {
     for (const started of claimed) if (started !== null) begin(started);
   }
 
-  let isClosed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let claiming = Promise.resolve();
   async function loop(): Promise<void> {
-    await runDue().catch(deps.onError);
-    if (!isClosed) timer = setTimeout(loop, TICK_MS);
+    claiming = runDue().catch(deps.onError);
+    await claiming;
+    if (!closing.signal.aborted) timer = setTimeout(loop, TICK_MS);
   }
 
   return {
@@ -134,8 +170,9 @@ export function createSchedules(deps: SchedulesDeps) {
     },
 
     async close(): Promise<void> {
-      isClosed = true;
+      closing.abort();
       clearTimeout(timer);
+      await claiming;
       await Promise.allSettled(running);
     },
   };

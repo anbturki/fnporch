@@ -40,7 +40,7 @@ export function serverAt(port: number, settings: Record<string, string>) {
     await $`docker run -d --name ${name} --label fnporch-test=${NAME} --network ${NAME} \
       --add-host host.docker.internal:host-gateway -p 127.0.0.1:${port}:3991 \
       --read-only --tmpfs /tmp:size=128m,mode=1777 --cap-drop ALL \
-      --security-opt no-new-privileges:true --memory 2g --memory-swap 2g --pids-limit 512 \
+      --security-opt no-new-privileges:true --memory 2304m --memory-swap 2304m --pids-limit 512 \
       ${flags} ${IMAGE}`.quiet();
     for (let tries = 0; tries < 150; tries += 1) {
       const isReady = await fetch(`${url}/readyz`).then(

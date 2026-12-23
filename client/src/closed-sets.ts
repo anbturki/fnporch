@@ -16,7 +16,7 @@ export const TRIGGER = {
   manual: "manual",
 } as const satisfies Record<Trigger, Trigger>;
 
-/** `stopped`: its process ended first. `lost`: the server went away during it. */
+/** `stopped`: its process did not start or ended first. `lost`: the server went away during it. */
 export const OUTCOMES = [
   "running",
   "ok",

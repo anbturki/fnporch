@@ -110,6 +110,7 @@ const schema = z
     MEMORY_MB: whole(128, 32, 2_048),
     MAX_CALLS: whole(50, 1, 1_000),
     MAX_PROCESSES: whole(10, 1, 200),
+    SCHEDULE_WAIT_SECONDS: whole(60, 1, 900),
     IDLE_SECONDS: whole(300, 1, 86_400),
     REQUEST_MAX_MB: whole(10, 1, 100),
     ANSWER_MAX_MB: whole(50, 1, 1_024),
@@ -174,6 +175,7 @@ export function loadConfig(
   return {
     ...env,
     timeoutMs: env.TIMEOUT_SECONDS * 1_000,
+    scheduleWaitMs: env.SCHEDULE_WAIT_SECONDS * 1_000,
     idleMs: env.IDLE_SECONDS * 1_000,
     requestMaxBytes: env.REQUEST_MAX_MB * BYTES_PER_MB,
     answerMaxBytes: env.ANSWER_MAX_MB * BYTES_PER_MB,

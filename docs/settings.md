@@ -10,7 +10,7 @@ The server reads environment variables. An empty one counts as not set. It does 
 |---|---|
 | `FUNCTIONS_DATABASE_URL` | The server's own login: `postgres://user:password@host/database`. It takes `sslmode`, such as `?sslmode=verify-full` |
 | `FUNCTIONS_ADMIN_KEY` | At least 32 characters. `openssl rand -hex 32` makes one. Whoever has it can run code on this server |
-| `FUNCTIONS_ENCRYPTION_KEY` | 32 random bytes, as 64 hex characters or base64. It seals the secrets. **Keep a copy: without it they cannot be read again.** It cannot be changed yet: to use a new one, delete the secrets first and set them again |
+| `FUNCTIONS_ENCRYPTION_KEY` | 32 random bytes, as 64 hex characters or base64. It seals the secrets. **Keep a copy: without it they cannot be read again.** It cannot be changed yet: while a secret is stored, the server does not start with another key. To use a new one, delete the secrets first, restart with the new key, and set them again |
 
 ## Who may call
 
@@ -34,11 +34,12 @@ A user token needs `sub` and `exp`.
 | `FUNCTIONS_MEMORY_MB` | `128` | 32 to 2048 | For each function's JavaScript. Its process takes about 50 MB more |
 | `FUNCTIONS_MAX_CALLS` | `50` | 1 to 1000 | Calls one function answers at once |
 | `FUNCTIONS_MAX_PROCESSES` | `10` | 1 to 200 | Functions that are running at once. Others start when they are called |
+| `FUNCTIONS_SCHEDULE_WAIT_SECONDS` | `60` | 1 to 900 | How long a scheduled run waits when every process is at work, or its function answers `FUNCTIONS_MAX_CALLS` calls. Its own time starts after that. Give servers that share a database the same value |
 | `FUNCTIONS_IDLE_SECONDS` | `300` | 1 to 86400 | After this long without a call, a function's process stops |
 | `FUNCTIONS_REQUEST_MAX_MB` | `10` | 1 to 100 | A request's body |
 | `FUNCTIONS_ANSWER_MAX_MB` | `50` | 1 to 1024 | An answer's body. A longer one is cut off |
 
-Give the container enough memory: about `FUNCTIONS_MAX_PROCESSES` × (`FUNCTIONS_MEMORY_MB` + 50 MB), and 150 MB for the server. `compose.yaml` allows 2 GB, which fits the defaults.
+Give the container enough memory: about (`FUNCTIONS_MAX_PROCESSES` + 1) × (`FUNCTIONS_MEMORY_MB` + 50 MB), and 150 MB for the server. The one more is the process that checks a deployment. The files in `FUNCTIONS_FOLDER` count too. `compose.yaml` allows 2.25 GB, which fits the defaults.
 
 ## Outbound calls
 

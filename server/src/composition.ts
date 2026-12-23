@@ -23,7 +23,7 @@ import { deleteLostLines, deleteOldRuns, markLostRuns } from "./store/runs";
 import { setUp } from "./store/schema";
 
 const CLEAN_UP_INTERVAL_MS = 60_000;
-/** Longer than a run can last, its start and its record included. */
+/** On top of the longest a run can wait and last: its start and its record. */
 const LOST_AFTER_EXTRA_SECONDS = 60;
 /** Bun refuses a body over its own limit with an empty answer, so ours comes first. */
 const BODY_MARGIN = 2;
@@ -33,7 +33,10 @@ const IDLE_SECONDS = 10;
 const NO_IDLE_LIMIT = 0;
 
 function startCleanUp(database: Database, config: Config, logger: Logger) {
-  const lostAfter = config.TIMEOUT_SECONDS + LOST_AFTER_EXTRA_SECONDS;
+  const lostAfter =
+    config.SCHEDULE_WAIT_SECONDS +
+    config.TIMEOUT_SECONDS +
+    LOST_AFTER_EXTRA_SECONDS;
   const cleanUp = () =>
     database
       .transaction(async (sql) => {
@@ -81,11 +84,22 @@ function assemble(config: Config, database: Database, logger: Logger) {
     callKey: config.CALL_KEY,
     userTokens,
   });
+  let notStarted = 0;
   const schedules = createSchedules({
     database,
     runtime,
     targetOf,
-    timeoutMs,
+    waitMs: config.scheduleWaitMs,
+    onNotStarted(runId, reason) {
+      notStarted += 1;
+      logger.warn({ runId, notStarted }, "scheduled run not started");
+      const line = {
+        at: new Date(),
+        level: "exception",
+        text: reason,
+      } as const;
+      recorder.reported({ runId, isFailed: true, lines: [line] });
+    },
     onError: (error) => logger.warn(failureOf(error), "schedules failed"),
   });
   const api = createApi({

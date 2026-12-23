@@ -84,6 +84,26 @@ export async function startRun(
   return rows.length > 0;
 }
 
+/** For a run that had to wait: it starts now, with the version deployed now. `null` when that has no scheduled handler, or the function is gone. */
+export async function restartRun(
+  sql: Sql,
+  id: string,
+): Promise<{ id: string; revision: string; version: number } | null> {
+  const [row] = await sql.rows<{
+    id: string;
+    revision: string;
+    version: number;
+  }>(
+    `update functions.runs r set version = f.version, started_at = now()
+     from functions.functions f
+     join functions.versions v on v.function_id = f.id and v.version = f.version
+     where r.id = $1 and r.outcome = 'running' and f.id = r.function_id and v.has_scheduled
+     returning f.id, f.revision, f.version`,
+    [id],
+  );
+  return row ?? null;
+}
+
 export async function endRun(
   sql: Sql,
   id: string,

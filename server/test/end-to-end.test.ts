@@ -44,6 +44,12 @@ const second = serverAt(3997, {
   OUTBOUND_ALLOW: await networkRange(),
 });
 
+/** Room for one process, and little patience. */
+const crowded = serverAt(3996, {
+  MAX_PROCESSES: "1",
+  SCHEDULE_WAIT_SECONDS: "6",
+});
+
 /**
  * Better matches for what the server calls, as another login of the same
  * database could plant, with the database's own search path preferring them.
@@ -130,7 +136,7 @@ beforeAll(async () => {
 }, 90_000);
 
 afterAll(async () => {
-  await Promise.all([main.stop(), second.stop()]);
+  await Promise.all([main.stop(), second.stop(), crowded.stop()]);
   await superuser.end();
   await keySet.stop(true);
   await rm(folder, { recursive: true });
@@ -490,6 +496,41 @@ test("two servers run a due schedule once, and a missed hour is one late run", a
       main.admin.change("nightly", { schedule: { cron: "61 * * * *" } }),
     ),
   ).toBe("cron_invalid");
+}, 60_000);
+
+test("a scheduled run waits for a free process, and says so when none came free", async () => {
+  await main.admin.deploy("holder", {
+    ...PLAIN,
+    code: answering(`
+      const wait = Number(new URL(request.url).pathname.slice(1));
+      await new Promise((done) => setTimeout(done, wait));
+      return new Response("done");`),
+  });
+  const deployReport = (text: string) =>
+    main.admin.deploy("report", {
+      code: `export default { async scheduled() { console.log("${text}"); } }`,
+    });
+  await deployReport("the version before");
+  await crowded.start();
+  for (const [heldMs, outcome, line] of [
+    [5_000, "ok", "the version deployed meanwhile"],
+    [
+      10_000,
+      "stopped",
+      "This run did not start: every function process was in use for 6 seconds.",
+    ],
+  ] as const) {
+    const held = crowded.call(`holder/${heldMs}`);
+    await Bun.sleep(1_000);
+    const id = await crowded.admin.run("report");
+    await deployReport("the version deployed meanwhile");
+    const run = await eventually(async () => {
+      const found = await crowded.admin.getRun(id);
+      return found.outcome !== "running" && found.lines.length > 0 && found;
+    });
+    expect(run).toMatchObject({ outcome, lines: [{ text: line }] });
+    expect(await (await held).text()).toBe("done");
+  }
 }, 60_000);
 
 test("nothing planted in the database ran as the server", async () => {

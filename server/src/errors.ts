@@ -107,3 +107,12 @@ export class AppError extends Error {
     this.reason = details.reason;
   }
 }
+
+const NO_PLACE: ReadonlySet<ErrorCode> = new Set([
+  "too_many_calls",
+  "server_busy",
+]);
+
+/** The server is full: nothing of the function ran. */
+export const isNoPlace = (error: unknown): error is AppError =>
+  error instanceof AppError && NO_PLACE.has(error.code);
