@@ -1,0 +1,41 @@
+{
+  "name": "fnporch",
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Client and command for the fnporch functions server: deploy small HTTP and scheduled functions to your own machine",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "bin": {
+    "fnporch": "dist/command.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "bun run build",
+    "version:bump": "npm version --no-git-tag-version --no-workspaces-update --preid alpha"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anbturki/fnporch.git",
+    "directory": "client"
+  },
+  "homepage": "https://github.com/anbturki/fnporch#readme",
+  "bugs": {
+    "url": "https://github.com/anbturki/fnporch/issues"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "version": "0.1.0-alpha.1",
+  "dependencies": {
+    "rolldown": "1.5.1"
+  }
+}

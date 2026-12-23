@@ -1,0 +1,52 @@
+name: fnporch
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?make .env first, see README.md}
+      FUNCTIONS_DB_PASSWORD: ${FUNCTIONS_DB_PASSWORD:?make .env first, see README.md}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-3992}:5432"
+    volumes:
+      - ./examples/quickstart/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  functions:
+    build: .
+    image: fnporch
+    restart: unless-stopped
+    environment:
+      FUNCTIONS_DATABASE_URL: postgres://functions:${FUNCTIONS_DB_PASSWORD}@postgres:5432/functions
+      FUNCTIONS_ADMIN_KEY: ${FUNCTIONS_ADMIN_KEY:?make .env first, see README.md}
+      FUNCTIONS_CALL_KEY: ${FUNCTIONS_CALL_KEY:?make .env first, see README.md}
+      FUNCTIONS_ENCRYPTION_KEY: ${FUNCTIONS_ENCRYPTION_KEY:?make .env first, see README.md}
+      FUNCTIONS_JWT_SECRET: ${FUNCTIONS_JWT_SECRET:-}
+      FUNCTIONS_JWKS_URL: ${FUNCTIONS_JWKS_URL:-}
+      FUNCTIONS_JWT_ISSUER: ${FUNCTIONS_JWT_ISSUER:-}
+      FUNCTIONS_JWT_AUDIENCE: ${FUNCTIONS_JWT_AUDIENCE:-}
+      FUNCTIONS_CORS_ORIGINS: ${FUNCTIONS_CORS_ORIGINS:-}
+      FUNCTIONS_OUTBOUND_ALLOW: ${FUNCTIONS_OUTBOUND_ALLOW:-}
+      FUNCTIONS_OUTBOUND_DENY: ${FUNCTIONS_OUTBOUND_DENY:-}
+    ports:
+      - "127.0.0.1:${FUNCTIONS_PORT:-3991}:3991"
+    read_only: true
+    tmpfs: ["/tmp:size=128m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 512
+    cpus: 2
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
